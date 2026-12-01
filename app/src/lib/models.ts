@@ -1,4 +1,4 @@
-// Claude Code models (what `claude --model` accepts) and effort levels (`--effort`).
+// Model choices for the worker. The worker selects the Codex API model.
 // Aliases always follow the newest model of that family; full ids pin one version.
 export const MODELS = [
   { id: "default", name: "Default", blurb: "Whatever your Claude plan picks" },
@@ -7,6 +7,7 @@ export const MODELS = [
   { id: "haiku", name: "Haiku 5.5", blurb: "Fastest and lightest on your plan · 1M context" },
   { id: "claude-fable-5-2", name: "Fable 5.2", blurb: "Most capable, uses your plan fastest (if your plan has it)" },
   { id: "opusplan", name: "Opus plan", blurb: "Opus while planning, Sonnet while doing" },
+  { id: "codex", name: "Codex", blurb: "OpenAI Codex for chat, file and repo work, and browsing" },
 ];
 export const modelName = (id: string) => MODELS.find((m) => m.id === id)?.name ?? id;
 

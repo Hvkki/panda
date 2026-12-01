@@ -7,6 +7,7 @@ Needs VERCEL_TOKEN. The deployment contains the built app, the server functions 
 
     python3 scripts/deploy-app.py              # build app/, then deploy to production
     python3 scripts/deploy-app.py --no-build   # deploy the existing app/dist
+    python3 scripts/deploy-app.py --preview    # stage a Vercel preview
     python3 scripts/deploy-app.py --set-env    # first set the project's environment variables from
                                                # the current environment (see app/api/_lib.js)
 """
@@ -51,6 +52,9 @@ def main():
     token = os.environ.get("VERCEL_TOKEN")
     if not token:
         sys.exit("VERCEL_TOKEN is not set (load panda-api-keys.env first)")
+    preview = "--preview" in sys.argv
+    if preview and "--set-env" in sys.argv:
+        sys.exit("--set-env updates production environment variables. Use it with a production deploy.")
     if "--set-env" in sys.argv:
         set_env(token)
     if "--no-build" not in sys.argv:
@@ -66,18 +70,20 @@ def main():
         {"source": "/sw.js", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
         {"source": "/(.*)", "headers": [{"key": "X-Content-Type-Options", "value": "nosniff"},
                                        {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"}]}]})})
-    body = {"name": "panda-app", "files": files, "target": "production",
+    body = {"name": "panda-app", "files": files,
             "projectSettings": {"framework": None, "buildCommand": None, "outputDirectory": None,
                                 "installCommand": None}}
+    if not preview:
+        body["target"] = "production"
     dep = call("POST", f"{API}/v13/deployments?skipAutoDetectionConfirmation=1", token, body)
     for _ in range(80):
         s = call("GET", f"{API}/v13/deployments/{dep['id']}", token)
         if s.get("readyState") in ("READY", "ERROR", "CANCELED"):
-            print(s["readyState"], *(s.get("alias") or [s.get("url")]))
-            return
+            print(s["readyState"], s.get("url"), *([] if preview else s.get("alias") or []))
+            return 0 if s["readyState"] == "READY" else 1
         time.sleep(3)
     sys.exit("timed out waiting for the deployment")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

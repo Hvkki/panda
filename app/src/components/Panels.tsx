@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useEscape } from "../lib/dismiss";
-import { getNotes, change, loginCode, loginStart, type Note } from "../lib/api";
+import { getCodexConnection, getNotes, change, loginCode, loginStart, setCodexKey, type Note } from "../lib/api";
 import { ACCENTS, PALETTES, resetAppearance, updateSettings, useSettings, type Settings } from "../lib/settings";
 import { EFFORTS, MODELS } from "../lib/models";
 import type { Chat } from "../lib/store";
@@ -117,8 +117,8 @@ export function NotificationsModal({ notes, online, onClose, onOpenNote, onChang
 }
 
 /* ── Settings ─────────────────────────────────────────────────────────────── */
-type Tab = "general" | "chat" | "claude" | "github" | "data";
-const TAB_LABEL: Record<Tab, string> = { general: "Appearance", chat: "Chat", claude: "Claude account", github: "GitHub", data: "Data" };
+type Tab = "general" | "chat" | "claude" | "codex" | "github" | "data";
+const TAB_LABEL: Record<Tab, string> = { general: "Appearance", chat: "Chat", claude: "Claude account", codex: "Codex", github: "GitHub", data: "Data" };
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -227,13 +227,14 @@ export function SettingsModal({ online, chats, onImport, onClearAll, onLogout, o
           {tab === "chat" && <>
             <Pick k="defaultModel" label="Default model" options={MODELS.map((m) => [m.id, m.name])} />
             <Pick k="defaultEffort" label="Default effort" options={EFFORTS.map((e) => [e.id, e.label])} />
-            <Toggle k="showThinking" label="Show thinking" hint="Claude's reasoning, folded above the answer" />
-            <Toggle k="toolsOpen" label="Expand tool steps" hint="Show every command and file Claude touches, not just a summary" />
+            <Toggle k="showThinking" label="Show thinking" hint="Show available reasoning summaries above the answer" />
+            <Toggle k="toolsOpen" label="Expand tool steps" />
             <Toggle k="showUsage" label="Show tokens under replies" hint="Input, cached and output tokens for each reply" />
             <Toggle k="enterToSend" label="Enter sends" hint="On a computer keyboard; Shift+Enter for a new line" />
             <Toggle k="notifyReplies" label="Notify when a reply is ready" hint="A browser notification when Panda is in the background" />
           </>}
           {tab === "claude" && <ClaudeAccount online={online} />}
+          {tab === "codex" && <CodexAccount online={online} />}
           {tab === "github" && <GitHubSettings online={online} />}
           {tab === "data" && <DataTab chats={chats} onImport={onImport} onClearAll={onClearAll} onLogout={onLogout} />}
         </div>
@@ -272,6 +273,50 @@ function ClaudeAccount({ online }: { online: boolean }) {
       )}
       {msg && <p className="muted">{msg}</p>}
     </>
+  );
+}
+
+function CodexAccount({ online }: { online: boolean }) {
+  const [key, setKey] = useState("");
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!online) return;
+    let active = true;
+    getCodexConnection()
+      .then((state) => { if (active) setConnected(state.connected); })
+      .catch((e: Error) => { if (active) setMessage(e.message); });
+    return () => { active = false; };
+  }, [online]);
+  const update = async (value: string) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const state = await setCodexKey(value);
+      setConnected(state.connected);
+      setKey("");
+      setMessage(state.connected ? "API key verified. Select Codex in a chat or scheduled task." : "Codex disconnected.");
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!online) return <p className="muted">Start the worker to connect Codex.</p>;
+  return (
+    <form className="login-steps" onSubmit={(e) => { e.preventDefault(); void update(key.trim()); }}>
+      <p className="muted">Connect an OpenAI API key with model access. Panda saves it in the private worker dataset.</p>
+      {connected && <p>OpenAI API key connected.</p>}
+      <label htmlFor="panda-codex-key">OpenAI API key</label>
+      <input id="panda-codex-key" className="text-input wide" type="password" autoComplete="off"
+        value={key} onChange={(e) => setKey(e.target.value)} />
+      <div className="row-gap">
+        <button className="btn primary" disabled={busy || !key.trim()}>{busy ? "Checking…" : connected ? "Replace key" : "Connect Codex"}</button>
+        {connected && <button className="btn" type="button" disabled={busy} onClick={() => void update("")}>Disconnect</button>}
+      </div>
+      {message && <p role="status">{message}</p>}
+    </form>
   );
 }
 

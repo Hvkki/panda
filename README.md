@@ -1,7 +1,7 @@
 # Panda
 
-Claude Code from your phone or browser. A Kaggle notebook runs the real `claude` CLI, logged in with
-your Claude subscription, and the Panda web app (hosted on Vercel) talks to it through a tunnel.
+Claude Code and OpenAI Codex from your phone or browser. A Kaggle notebook runs the CLIs, and the
+Panda web app on Vercel talks to it through a tunnel.
 
 There is no database. Kaggle is the only backend:
 
@@ -9,7 +9,7 @@ There is no database. Kaggle is the only backend:
 Phone / browser (Panda PWA, Vercel)
    │  /api/session  (Vercel function: Start, Stop, Status, finds the worker)
    ▼
-Kaggle ── notebook "panda-worker" ── worker.py ── claude -p (stream-json) ── your Claude plan
+Kaggle ── notebook "panda-worker" ── worker.py ── Claude Code / Codex
    ▲            ▲
    │            └─ private dataset "panda-secret": worker.json (Claude token, app password)
    └─ Cloudflare tunnel: the app streams chat straight from the worker
@@ -46,6 +46,17 @@ All built on Claude Code itself:
 | Appearance | Six themes (Paper, Sand, Graphite, Midnight, Mocha, Terminal), any accent colour, interface/reply/code fonts, density, corners, width, transcript or bubble messages |
 | Search, Settings | Search all chats; defaults, export/import |
 | Connect Claude | Settings → Claude account runs `claude setup-token` on the worker: open the link, paste the code |
+| Connect Codex | Settings → Codex stores an OpenAI API key in the private worker dataset. Select **Codex** in a chat or scheduled task |
+
+### Using Codex
+
+Start the worker, then connect a key with model access under **Settings → Codex**. The first turn
+installs the pinned Codex CLI. Codex edits the active workspace or project checkout, and scheduled
+Codex tasks use the same scheduler and Notifications as Claude. Turn on **Customize → Connectors →
+Browser** to give Codex access to Panda's existing Chromium profile and live Browser panel. If a
+site blocks automated access, Codex reports the block. On Kaggle, Codex can list, read and edit
+workspace text files through a scoped tool. Kaggle blocks the Linux sandbox needed for Codex shell
+commands, so Codex shell commands are unavailable there.
 
 | Path | What it is |
 |---|---|

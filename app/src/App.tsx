@@ -113,7 +113,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     return h;
   }, [patchChat, patchMessage]);
 
-  /** Run one turn: make sure the worker is up, stream Claude Code's reply into the assistant message. */
+  /** Run one turn and stream the worker's reply into the assistant message. */
   const runTurn = useCallback(async (chat: Chat, text: string, history: Message[]) => {
     const reply: Message = { id: uid(), role: "assistant", content: "", status: "waiting", tools: [], started: Date.now() };
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, reply] }));
@@ -200,7 +200,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   /** Start a chat about something (from Customize, a notification…). */
   const ask = (text: string) => startChat(text, []);
   const openNote = (n: Note) => {
-    const chat: Chat = { id: uid(), title: n.title, model: draft.model, effort: draft.effort, pinned: false,
+    const chat: Chat = { id: uid(), title: n.title, model: n.model || draft.model, effort: n.effort || draft.effort, pinned: false,
       created: n.at * 1000, updated: Date.now(), session_id: n.session_id || undefined,
       messages: [{ id: uid(), role: "user", content: n.prompt || n.title },
         { id: uid(), role: "assistant", content: n.text, status: n.error ? "error" : "done", error: n.error ? n.text : undefined }] };

@@ -64,7 +64,8 @@ export function Composer({ model, effort, onModel, onSend, onStop, busy, autoFoc
     try { text ? localStorage.setItem(key, text) : localStorage.removeItem(key); } catch { /* storage blocked */ }
   }, [key, text]);
   const [modelOpen, setModelOpen] = useState(false);
-  const slash = useCommands(commands);
+  const isCodex = model === "codex";
+  const slash = useCommands(isCodex ? undefined : commands);
   const canModel = !!(model && effort && onModel);
   const openModel = () => canModel && setModelOpen(true);
   // The "/" menu: shown while the box holds just "/word" (no space yet).
@@ -72,7 +73,7 @@ export function Composer({ model, effort, onModel, onSend, onStop, busy, autoFoc
   const typed = hidden === text ? undefined : /^\/([\w:.-]*)$/.exec(text)?.[1];
   const menu = typed === undefined || !commands ? [] : [
     ...[...LOCAL_COMMANDS].filter((n) => canModel || (n !== "model" && n !== "effort")),
-    ...(slash?.commands || []).filter((n) => !LOCAL_COMMANDS.has(n)),
+    ...(!isCodex ? slash?.commands || [] : []).filter((n) => !LOCAL_COMMANDS.has(n)),
   ].filter((n) => n.toLowerCase().includes(typed.toLowerCase()))
     .sort((a, b) => Number(!b.startsWith(typed)) - Number(!a.startsWith(typed)));
   const pick = (name: string) => {
@@ -152,7 +153,7 @@ export function Composer({ model, effort, onModel, onSend, onStop, busy, autoFoc
           ))}
         </div>
       )}
-      {commands && typed !== undefined && !slash && <div className="slash-menu muted small slash-wait">{commands.online ? "Loading commands…" : "Start the worker to see Claude Code's commands"}</div>}
+      {!isCodex && commands && typed !== undefined && !slash && <div className="slash-menu muted small slash-wait">{commands.online ? "Loading commands…" : "Start the worker to see Claude Code's commands"}</div>}
       <div className="composer">
         {files.length > 0 && (
           <div className="attach-row">
@@ -165,7 +166,7 @@ export function Composer({ model, effort, onModel, onSend, onStop, busy, autoFoc
           </div>
         )}
         <textarea ref={area} rows={1} autoFocus={autoFocus} value={text}
-          placeholder={busy ? "Queue a follow-up…" : placeholder || (commands ? "Message Claude Code  ·  / for commands" : "Message Claude Code")}
+          placeholder={busy ? "Queue a follow-up…" : placeholder || (isCodex ? "Message Codex" : commands ? "Message Claude Code  ·  / for commands" : "Message Claude Code")}
           onChange={(e) => { setText(e.target.value); grow(); }}
           onKeyDown={(e) => {
             if (e.key === "Escape" && (menu.length || typed !== undefined)) { e.preventDefault(); e.stopPropagation(); setHidden(text); return; }

@@ -217,7 +217,7 @@ export type WorkerSaved = {
   browser: string; browser_error: string; uptime: number; max: number; claude: boolean;
 };
 export type Note = { id: string; at: number; kind: string; title: string; prompt?: string; text: string;
-  session_id?: string; error?: boolean };
+  session_id?: string; model?: string; effort?: string; error?: boolean };
 
 async function wjson<T>(path: string, body?: unknown): Promise<T> {
   const r = await wfetch(path, body === undefined ? {} : { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
@@ -237,6 +237,8 @@ export const setEnv = (set: Record<string, string | null>) => wjson<{ names: str
 export const deleteFile = (path: string) => wjson("/delete", { path });
 export const loginStart = () => wjson<{ url: string }>("/login/start", {});
 export const loginCode = (code: string) => wjson<{ ok: boolean }>("/login/code", { code });
+export const getCodexConnection = () => wjson<{ connected: boolean }>("/codex");
+export const setCodexKey = (key: string) => wjson<{ connected: boolean }>("/codex", { key });
 
 // ── live browser ─────────────────────────────────────────────────────────────
 export type BrowserTab = { id: string; title: string; url: string };

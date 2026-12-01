@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { change, getSaved, mcpStatus, setEnv, type McpConfig, type Schedule, type WorkerSaved } from "../lib/api";
-import { MODELS } from "../lib/models";
+import { MODELS, modelName } from "../lib/models";
 import { StartNote } from "./StartNote";
 import { VarsEditor } from "./VarsEditor";
 import { IconAlert, IconClock, IconEdit, IconGlobe, IconPlus, IconSparkle, IconTrash } from "./Icons";
@@ -139,7 +139,7 @@ function Connectors({ saved, reload }: P) {
       <div className="card-list">
         <div className="row-card">
           <IconGlobe size={18} />
-          <div className="grow"><div>Browser</div><div className="muted small">A real Chromium Claude can drive (Playwright). You can watch and take over in the Browser panel.
+          <div className="grow"><div>Browser</div><div className="muted small">Claude and Codex share this Chromium browser. Watch and take over in the Browser panel.
             {saved.settings.browser && <> · {saved.browser === "ready" ? "ready" : saved.browser === "installing" ? "installing…" : saved.browser}</>}</div></div>
           <button className={`toggle ${saved.settings.browser ? "on" : ""}`} role="switch" aria-checked={saved.settings.browser} aria-label="Browser" onClick={toggleBrowser}><span /></button>
         </div>
@@ -209,7 +209,7 @@ function Scheduled({ saved, reload }: P) {
   if (edit) return (
     <div className="editor">
       <input className="text-input wide" placeholder="Name (e.g. Morning news)" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-      <textarea className="instructions" rows={5} placeholder="What should Claude do?" value={edit.prompt} onChange={(e) => setEdit({ ...edit, prompt: e.target.value })} />
+      <textarea className="instructions" rows={5} placeholder="What should Panda do?" value={edit.prompt} onChange={(e) => setEdit({ ...edit, prompt: e.target.value })} />
       <div className="env-form">
         <select className="text-input" value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value as Schedule["kind"] })}>
           <option value="daily">At a time of day</option><option value="interval">Every N minutes</option>
@@ -235,14 +235,14 @@ function Scheduled({ saved, reload }: P) {
   );
   return (
     <>
-      <p className="muted">Claude runs these on the worker and the results land in Notifications. They run while the worker is online. It renews itself every ~11 hours without a break, so they keep running until you press Stop.</p>
+      <p className="muted">Tasks run while the worker is online. Results appear in Notifications.</p>
       <button className="btn primary" onClick={() => setEdit(blank())}><IconPlus size={16} /> New task</button>
       <div className="card-list" style={{ marginTop: 14 }}>
         {saved.schedules.length === 0 && <p className="muted">No scheduled tasks yet.</p>}
         {saved.schedules.map((s) => (
           <div key={s.id} className="row-card wrap">
             <IconClock size={18} />
-            <div className="grow"><div>{s.name}</div><div className="muted small">{describe(s)}{s.last_run ? ` · last run ${new Date(s.last_run * 1000).toLocaleString()}` : ""}</div></div>
+            <div className="grow"><div>{s.name}</div><div className="muted small">{modelName(s.model || "default")} · {describe(s)}{s.last_run ? ` · last run ${new Date(s.last_run * 1000).toLocaleString()}` : ""}</div></div>
             <button className={`toggle ${s.enabled !== false ? "on" : ""}`} role="switch" aria-checked={s.enabled !== false} aria-label="Enabled"
               onClick={() => call({ schedule: { ...s, enabled: s.enabled === false } })}><span /></button>
             <button className="btn" onClick={async () => { if (await call({ id: s.id }, "/schedules/run")) setNote(`"${s.name}" is running. The result will appear in Notifications.`); }}>Run now</button>
