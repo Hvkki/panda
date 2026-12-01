@@ -20,11 +20,12 @@ import { UsageRing, UsageSheet, chatUsage, usePlanUsage } from "./components/Usa
 import { ModelSheet } from "./components/ModelSheet";
 import { StudioPage } from "./components/StudioPage";
 import { effortLabel, modelName } from "./lib/models";
+import { PASSWORDLESS_PREVIEW } from "./lib/config";
 
 export default function App() {
   const [signedIn, setSignedIn] = useState(!!getPassword());
   useEffect(applySettings, []);
-  if (!signedIn) return <Login onDone={() => setSignedIn(true)} />;
+  if (!signedIn && !PASSWORDLESS_PREVIEW) return <Login onDone={() => setSignedIn(true)} />;
   return <Shell onLogout={() => { setPassword(""); setSignedIn(false); }} />;
 }
 
@@ -274,6 +275,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         onNotifications={() => { setModal("notes"); notes.markSeen(); closeSideOnMobile(); }} unread={notes.unread}
         onSettings={() => { setModal("settings"); closeSideOnMobile(); }} />
       <main className="main">
+        {PASSWORDLESS_PREVIEW && <div className="muted small" role="status">Preview · worker offline</div>}
         <header className="topbar">
           <button className="icon-btn" onClick={() => setSideOpen((v) => !v)} aria-label="Sidebar"><IconSidebar /></button>
           <div className="topbar-center">

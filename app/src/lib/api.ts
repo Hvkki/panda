@@ -1,4 +1,4 @@
-import { API_BASE } from "./config";
+import { API_BASE, PASSWORDLESS_PREVIEW } from "./config";
 
 // ── password (the only credential the browser holds) ────────────────────────
 const PW_KEY = "panda.password";
@@ -12,6 +12,10 @@ let workerUrl = "";
 
 /** Start / Stop / Status through the Vercel function (it holds the Kaggle token). */
 export async function sessionAction(action: "start" | "stop" | "status", password = getPassword()): Promise<WorkerState> {
+  if (PASSWORDLESS_PREVIEW) {
+    if (action === "start") throw new Error("The passwordless preview has no worker.");
+    return { state: "off" };
+  }
   const r = await fetch(`${API_BASE}/api/session`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${password}` },

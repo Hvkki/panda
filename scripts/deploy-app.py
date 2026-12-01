@@ -8,6 +8,7 @@ Needs VERCEL_TOKEN. The deployment contains the built app, the server functions 
     python3 scripts/deploy-app.py              # build app/, then deploy to production
     python3 scripts/deploy-app.py --no-build   # deploy the existing app/dist
     python3 scripts/deploy-app.py --preview    # stage a Vercel preview
+    python3 scripts/deploy-app.py --preview --passwordless  # preview of the interface only
     python3 scripts/deploy-app.py --set-env    # first set the project's environment variables from
                                                # the current environment (see app/api/_lib.js)
 """
@@ -53,6 +54,9 @@ def main():
     if not token:
         sys.exit("VERCEL_TOKEN is not set (load panda-api-keys.env first)")
     preview = "--preview" in sys.argv
+    passwordless = "--passwordless" in sys.argv
+    if passwordless and not preview:
+        sys.exit("--passwordless requires --preview.")
     if preview and "--set-env" in sys.argv:
         sys.exit("--set-env updates production environment variables. Use it with a production deploy.")
     if "--set-env" in sys.argv:
@@ -62,10 +66,14 @@ def main():
     dist = APP / "dist"
     files = [{"file": p.relative_to(dist).as_posix(), "data": base64.b64encode(p.read_bytes()).decode(),
               "encoding": "base64"} for p in sorted(dist.rglob("*")) if p.is_file()]
-    for p in sorted(list((APP / "api").glob("*.js")) + [APP / "api" / "package.json"]):
-        files.append({"file": f"api/{p.name}", "data": base64.b64encode(p.read_bytes()).decode(), "encoding": "base64"})
-    files.append({"file": "worker.py", "data": base64.b64encode((ROOT / "worker" / "worker.py").read_bytes()).decode(),
-                  "encoding": "base64"})
+    if passwordless:
+        files = [f for f in files if f["file"] not in ("panda-mode.js", "worker.py") and not f["file"].startswith("api/")]
+        files.append({"file": "panda-mode.js", "data": "globalThis.PANDA_PASSWORDLESS_PREVIEW = true;\n"})
+    else:
+        for p in sorted(list((APP / "api").glob("*.js")) + [APP / "api" / "package.json"]):
+            files.append({"file": f"api/{p.name}", "data": base64.b64encode(p.read_bytes()).decode(), "encoding": "base64"})
+        files.append({"file": "worker.py", "data": base64.b64encode((ROOT / "worker" / "worker.py").read_bytes()).decode(),
+                      "encoding": "base64"})
     files.append({"file": "vercel.json", "data": json.dumps({"cleanUrls": True, "headers": [
         {"source": "/sw.js", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
         {"source": "/(.*)", "headers": [{"key": "X-Content-Type-Options", "value": "nosniff"},
