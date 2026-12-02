@@ -241,8 +241,22 @@ export const setEnv = (set: Record<string, string | null>) => wjson<{ names: str
 export const deleteFile = (path: string) => wjson("/delete", { path });
 export const loginStart = () => wjson<{ url: string }>("/login/start", {});
 export const loginCode = (code: string) => wjson<{ ok: boolean }>("/login/code", { code });
-export const getCodexConnection = () => wjson<{ connected: boolean }>("/codex");
-export const setCodexKey = (key: string) => wjson<{ connected: boolean }>("/codex", { key });
+export type CodexConnection = { connected: boolean; mode?: "chatgpt" | "api" | "";
+  device?: "starting" | "pending" | "failed"; url?: string; code?: string; device_error?: string };
+async function codexConnection(change?: { device: true } | { key: string }): Promise<CodexConnection> {
+  const res = await fetch(`${API_BASE}/api/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getPassword()}` },
+    body: JSON.stringify({ action: "codex", ...change }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) throw new AuthError();
+  if (!res.ok || data.error) throw new Error(data.error || `Server answered ${res.status}`);
+  return data as CodexConnection;
+}
+export const getCodexConnection = () => codexConnection();
+export const startCodexDevice = () => codexConnection({ device: true });
+export const setCodexKey = (key: string) => codexConnection({ key });
 
 // ── live browser ─────────────────────────────────────────────────────────────
 export type BrowserTab = { id: string; title: string; url: string };

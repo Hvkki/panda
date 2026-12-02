@@ -58,6 +58,24 @@ module.exports = async (req, res) => {
     return send(res, 200, { state: (await running()).length ? "starting" : "off" });
   }
 
+  if (action === "codex") {
+    if (!beat) return send(res, 503, { error: "Start the Panda worker to connect Codex." });
+    const change = body.device === true ? { device: true } :
+      typeof body.key === "string" && body.key.length <= 512 ? { key: body.key } : null;
+    try {
+      const upstream = await fetch(`${url}/codex`, {
+        method: change ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${env("PANDA_PASSWORD")}`, "Content-Type": "application/json" },
+        body: change ? JSON.stringify(change) : undefined,
+        redirect: "error", signal: timeout(18000),
+      });
+      if (upstream.status === 404) return send(res, 503, { error: "The Panda worker is still updating. Try again shortly." });
+      return send(res, upstream.status, await upstream.json());
+    } catch {
+      return send(res, 502, { error: "Could not reach Codex on the Panda worker." });
+    }
+  }
+
   if (action === "stop") {
     if (!beat) return send(res, 200, { state: (await running()).length ? "starting" : "off",
       note: "The worker is not reachable yet. Try Stop again once it is online." });

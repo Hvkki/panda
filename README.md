@@ -46,12 +46,13 @@ All built on Claude Code itself:
 | Appearance | Six themes (Paper, Sand, Graphite, Midnight, Mocha, Terminal), any accent colour, interface/reply/code fonts, density, corners, width, transcript or bubble messages |
 | Search, Settings | Search all chats; defaults, export/import |
 | Connect Claude | Settings → Claude account runs `claude setup-token` on the worker: open the link, paste the code |
-| Connect Codex | Settings → Codex stores an OpenAI API key in the private worker dataset. Select **Codex** in a chat or scheduled task |
+| Connect Codex | Settings → Codex supports ChatGPT device sign-in or an OpenAI API key. Select **Codex** in a chat or scheduled task |
 
 ### Using Codex
 
-Start the worker, then connect a key with model access under **Settings → Codex**. The first turn
-installs the pinned Codex CLI. Codex edits the active workspace or project checkout, and scheduled
+Start the worker, then open **Settings → Codex**. Choose **Connect ChatGPT with a code**, enter the
+displayed code on the OpenAI sign-in page, and approve. An OpenAI API key with model access also works.
+Panda stores the connection in the private worker dataset. Codex edits the active workspace or project checkout, and scheduled
 Codex tasks use the same scheduler and Notifications as Claude. Turn on **Customize → Connectors →
 Browser** to give Codex access to Panda's existing Chromium profile and live Browser panel. If a
 site blocks automated access, Codex reports the block. On Kaggle, Codex can list, read and edit

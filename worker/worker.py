@@ -169,6 +169,9 @@ CODEX_BROWSER_TOOLS = ["browser_navigate", "browser_navigate_back", "browser_sna
                        "browser_type", "browser_fill_form", "browser_press_key", "browser_select_option",
                        "browser_hover", "browser_tabs", "browser_wait_for"]
 CLI_INSTALL_LOCK = threading.Lock()
+CODEX_AUTH_LOCK = threading.Lock()
+CODEX_DEVICE = {}
+CODEX_DEVICE_URL = "https://auth.openai.com/codex/device"
 
 ENV = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=CFG.get("claude_oauth_token", ""), IS_SANDBOX="1",  # root inside a disposable VM
            PATH=f"{BIN}:{os.environ.get('PATH', '')}",
@@ -182,8 +185,10 @@ STOP = threading.Event()
 
 def scrub(s) -> str:
     s = "" if s is None else str(s)
+    codex_tokens = (CFG.get("codex_chatgpt_auth") or {}).get("tokens") or {}
     for secret in (CFG.get("claude_oauth_token"), CFG.get("codex_api_key"), gh_token(), PASSWORD,
                    CFG.get("cloudflared_token"), CFG.get("kaggle_api_token"),
+                   codex_tokens.get("access_token"), codex_tokens.get("refresh_token"), codex_tokens.get("id_token"),
                    *(CFG.get("dev_env") or {}).values(), *(CFG.get("env") or {}).values()):
         if secret:
             s = s.replace(secret, "***")
@@ -621,16 +626,107 @@ def stop_turn_process(p: subprocess.Popen) -> None:
 
 def codex_environment(key: str) -> dict:
     # Keep Claude, Kaggle, GitHub and deployment credentials out of the Codex child environment.
-    return {"HOME": str(HOME), "PATH": ENV["PATH"], "LANG": "C.UTF-8", "CODEX_API_KEY": key,
-            "CODEX_HOME": str(HOME / ".codex"), "NO_COLOR": "1"}
+    env = {"HOME": str(HOME), "PATH": ENV["PATH"], "LANG": "C.UTF-8",
+           "CODEX_HOME": str(HOME / ".codex"), "NO_COLOR": "1"}
+    if key:
+        env["CODEX_API_KEY"] = key
+    return env
+
+
+def codex_connection() -> dict:
+    with CODEX_AUTH_LOCK:
+        mode = "chatgpt" if CFG.get("codex_chatgpt_auth") else "api" if CFG.get("codex_api_key") else ""
+        return {"connected": bool(mode), "mode": mode, **CODEX_DEVICE}
+
+
+def codex_auth_file(auth: dict) -> Path:
+    home = HOME / ".codex"
+    home.mkdir(mode=0o700, exist_ok=True)
+    path = home / "auth.json"
+    with tempfile.NamedTemporaryFile(mode="w", dir=home, delete=False) as pending:
+        json.dump(auth, pending)
+        name = pending.name
+    os.replace(name, path)
+    return path
+
+
+def keep_codex_auth(path: Path, previous: dict) -> None:
+    with CODEX_AUTH_LOCK, CFG_LOCK:
+        if CFG.get("codex_chatgpt_auth") is not previous or not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return
+        if data == previous or not isinstance(data.get("tokens"), dict):
+            return
+        CFG["codex_chatgpt_auth"] = data
+    save_soon()
+
+
+def codex_device_login() -> None:
+    try:
+        if not RESTORED.wait(60):
+            raise RuntimeError("The worker is still restoring. Try again shortly.")
+        binary = ensure_codex()
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(codex_environment(""), CODEX_HOME=home)
+            p = subprocess.Popen([binary, "login", "--device-auth", "-c", 'cli_auth_credentials_store="file"'],
+                                 env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, errors="replace")
+            timer = threading.Timer(15 * 60, p.kill)
+            timer.daemon = True
+            timer.start()
+            try:
+                for line in p.stdout:
+                    line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+                    if re.fullmatch(r"[A-Z0-9]{3,8}-[A-Z0-9]{3,8}", line):
+                        with CODEX_AUTH_LOCK:
+                            CODEX_DEVICE.update(device="pending", url=CODEX_DEVICE_URL, code=line)
+                ok = p.wait(timeout=10) == 0
+            finally:
+                timer.cancel()
+                if p.poll() is None:
+                    p.kill()
+                    p.wait()
+            if not ok:
+                raise RuntimeError("Device sign-in failed or expired. Enable device code authorization in ChatGPT Security settings and try again.")
+            auth = json.loads((Path(home) / "auth.json").read_text())
+            if not isinstance(auth.get("tokens"), dict):
+                raise RuntimeError("Codex did not return a ChatGPT session.")
+            with CODEX_AUTH_LOCK, CFG_LOCK:
+                codex_auth_file(auth)
+                CFG["codex_chatgpt_auth"] = auth
+                CFG.pop("codex_api_key", None)
+                CODEX_DEVICE.clear()
+        save_soon()
+    except Exception as exc:
+        with CODEX_AUTH_LOCK:
+            CODEX_DEVICE.clear()
+            CODEX_DEVICE.update(device="failed", device_error=str(exc) if type(exc) is RuntimeError else
+                                "Could not start Codex device sign-in. Please try again.")
+
+
+def start_codex_device() -> dict:
+    with CODEX_AUTH_LOCK:
+        if CODEX_DEVICE.get("device") not in ("starting", "pending"):
+            CODEX_DEVICE.clear()
+            CODEX_DEVICE["device"] = "starting"
+            threading.Thread(target=codex_device_login, daemon=True).start()
+    return codex_connection()
 
 
 def run_codex(req: dict, emit) -> None:
     if not RESTORED.wait(15 * 60):
         raise RuntimeError("The worker is still restoring. Try again shortly.")
-    key = CFG.get("codex_api_key")
-    if not key:
-        raise RuntimeError("Connect an OpenAI API key in Settings → Codex before running Codex.")
+    with CODEX_AUTH_LOCK:
+        key = CFG.get("codex_api_key") or ""
+        auth = CFG.get("codex_chatgpt_auth")
+        if not key and not auth:
+            raise RuntimeError("Connect ChatGPT or an OpenAI API key in Settings → Codex.")
+        auth_path = HOME / ".codex" / "auth.json"
+        if auth and not auth_path.is_file():
+            codex_auth_file(auth)
     chat = str(req.get("chat_id") or "chat")
     t0 = time.monotonic()
     cwd = folder_for(req)
@@ -670,11 +766,15 @@ def run_codex(req: dict, emit) -> None:
         instructions.append(f"The repository checkout is in ./{repo_dir}. Put repository changes there.")
     if req.get("system"):
         instructions.append(str(req["system"])[:20000])
-    cmd = [ensure_codex(), "exec", "--model", CODEX_OPENAI_MODEL, "--json",
+    cmd = [ensure_codex(), "exec", "--json",
            "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
            "-c", 'approval_policy="never"', "-c", 'sandbox_mode="workspace-write"',
            "-c", 'shell_environment_policy.inherit="none"', "-c", "features.hooks=false",
            "-c", "features.apps=false", "-c", 'web_search="disabled"', "--color", "never"]
+    if key:
+        cmd += ["--model", CODEX_OPENAI_MODEL]
+    else:
+        cmd += ["-c", 'cli_auth_credentials_store="file"']
     browser_on = settings()["browser"]
     if ON_KAGGLE or browser_on:
         cmd += ["--disable", "mcp_lazy_stdio_startup"]
@@ -782,6 +882,8 @@ def run_codex(req: dict, emit) -> None:
         with RUN_LOCK:
             if RUNNING.get(chat) is p:
                 RUNNING.pop(chat, None)
+        if auth:
+            keep_codex_auth(auth_path, auth)
         if req.get("dev"):
             dev_snapshot(branch)
     if (req.get("_turn") or {}).get("cancel"):
@@ -814,13 +916,18 @@ def set_codex_key(value) -> dict:
             return {"error": f"OpenAI could not verify the API key (HTTP {exc.code})."}
         except (OSError, TimeoutError):
             return {"error": "Could not reach OpenAI to verify the API key."}
-    with CFG_LOCK:
+    with CODEX_AUTH_LOCK, CFG_LOCK:
+        if CODEX_DEVICE.get("device") in ("starting", "pending"):
+            return {"error": "Finish the current ChatGPT device sign-in first."}
+        CODEX_DEVICE.clear()
+        if CFG.pop("codex_chatgpt_auth", None):
+            (HOME / ".codex" / "auth.json").unlink(missing_ok=True)
         if key:
             CFG["codex_api_key"] = key
         else:
             CFG.pop("codex_api_key", None)
     save_soon()
-    return {"connected": bool(key)}
+    return codex_connection()
 
 
 # ── token tracker ────────────────────────────────────────────────────────────
@@ -2012,7 +2119,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/devenv":
             return self.send_json({"names": sorted(CFG.get("dev_env") or {})})
         if u.path == "/codex":
-            return self.send_json({"connected": bool(CFG.get("codex_api_key"))})
+            return self.send_json(codex_connection())
         if u.path == "/state":
             return self.send_json({
                 "skills": CFG.get("skills") or {}, "mcp": {k: mask_mcp(v) for k, v in (CFG.get("mcp") or {}).items()},
@@ -2104,7 +2211,9 @@ class Handler(BaseHTTPRequestHandler):
                     stop_turn_process(p)
                 return self.send_json({"ok": True})
             if u.path == "/codex":
-                return self.send_json(set_codex_key(json.loads(self.body(4096) or b"{}").get("key")))
+                body = json.loads(self.body(4096) or b"{}")
+                return self.send_json(start_codex_device() if body.get("device") is True
+                                      else set_codex_key(body.get("key")))
             if u.path == "/login/start":
                 return self.send_json(login_start())
             if u.path == "/login/code":

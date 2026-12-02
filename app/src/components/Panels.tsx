@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useEscape } from "../lib/dismiss";
-import { getCodexConnection, getNotes, change, loginCode, loginStart, setCodexKey, type Note } from "../lib/api";
+import { getCodexConnection, getNotes, change, loginCode, loginStart, setCodexKey, startCodexDevice,
+  type CodexConnection, type Note } from "../lib/api";
 import { ACCENTS, PALETTES, resetAppearance, updateSettings, useSettings, type Settings } from "../lib/settings";
 import { EFFORTS, MODELS } from "../lib/models";
 import type { Chat } from "../lib/store";
@@ -278,23 +279,34 @@ function ClaudeAccount({ online }: { online: boolean }) {
 
 function CodexAccount({ online }: { online: boolean }) {
   const [key, setKey] = useState("");
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const [connection, setConnection] = useState<CodexConnection | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const pending = connection?.device === "starting" || connection?.device === "pending";
   useEffect(() => {
     if (!online) return;
     let active = true;
-    getCodexConnection()
-      .then((state) => { if (active) setConnected(state.connected); })
-      .catch((e: Error) => { if (active) setMessage(e.message); });
-    return () => { active = false; };
-  }, [online]);
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const state = await getCodexConnection();
+        if (!active) return;
+        setConnection(state);
+        if (state.device === "starting" || state.device === "pending") timer = setTimeout(poll, 2000);
+      } catch (e) {
+        if (active) setMessage((e as Error).message);
+        if (active && pending) timer = setTimeout(poll, 3000);
+      }
+    };
+    void poll();
+    return () => { active = false; clearTimeout(timer); };
+  }, [online, pending]);
   const update = async (value: string) => {
     setBusy(true);
     setMessage("");
     try {
       const state = await setCodexKey(value);
-      setConnected(state.connected);
+      setConnection(state);
       setKey("");
       setMessage(state.connected ? "API key verified. Select Codex in a chat or scheduled task." : "Codex disconnected.");
     } catch (e) {
@@ -305,18 +317,29 @@ function CodexAccount({ online }: { online: boolean }) {
   };
   if (!online) return <p className="muted">Start the worker to connect Codex.</p>;
   return (
-    <form className="login-steps" onSubmit={(e) => { e.preventDefault(); void update(key.trim()); }}>
-      <p className="muted">Connect an OpenAI API key with model access. Panda saves it in the private worker dataset.</p>
-      {connected && <p>OpenAI API key connected.</p>}
+    <div className="login-steps">
+      {connection?.connected && <p>{connection.mode === "chatgpt" ? "ChatGPT connected." : "OpenAI API key connected."}</p>}
+      {connection?.device === "starting" && <p role="status">Preparing your device code…</p>}
+      {connection?.device === "pending" && connection.url && connection.code && (
+        <p>Open <a href={connection.url} target="_blank" rel="noreferrer">OpenAI device sign-in</a> and enter <code>{connection.code}</code>. Panda will detect approval automatically.</p>
+      )}
+      {connection?.device_error && <p role="status">{connection.device_error}</p>}
+      <button className="btn primary" type="button" disabled={busy || pending} onClick={async () => {
+        setBusy(true);
+        setMessage("");
+        try { setConnection(await startCodexDevice()); }
+        catch (e) { setMessage((e as Error).message); }
+        finally { setBusy(false); }
+      }}>{connection?.mode === "chatgpt" ? "Reconnect ChatGPT" : "Connect ChatGPT with a code"}</button>
+      {connection?.connected && <button className="btn" type="button" disabled={busy || pending} onClick={() => void update("")}>Disconnect</button>}
+      <form className="login-steps" onSubmit={(e) => { e.preventDefault(); void update(key.trim()); }}>
       <label htmlFor="panda-codex-key">OpenAI API key</label>
       <input id="panda-codex-key" className="text-input wide" type="password" autoComplete="off"
         value={key} onChange={(e) => setKey(e.target.value)} />
-      <div className="row-gap">
-        <button className="btn primary" disabled={busy || !key.trim()}>{busy ? "Checking…" : connected ? "Replace key" : "Connect Codex"}</button>
-        {connected && <button className="btn" type="button" disabled={busy} onClick={() => void update("")}>Disconnect</button>}
-      </div>
+      <button className="btn" disabled={busy || pending || !key.trim()}>Use API key</button>
+      </form>
       {message && <p role="status">{message}</p>}
-    </form>
+    </div>
   );
 }
 
